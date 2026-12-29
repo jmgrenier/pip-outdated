@@ -1,67 +1,41 @@
-import unittest
+import asyncio
 from datetime import UTC, datetime
+from unittest.mock import MagicMock
 
+from aiohttp import ClientResponse, ClientSession
 from packaging.version import Version
 
 from pip_outdated.check_outdated import get_pypi_versions
 
 
-class FakeResponse:
-    def __init__(self, releases):
-        self.releases = releases
+def test_filters_versions_by_artifact_upload_time():
+    cutoff = datetime(2026, 7, 14, tzinfo=UTC)
+    versions = asyncio.run(get_pypi_versions("demo", make_session(), cutoff))
 
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, exc_type, exc_value, traceback):
-        return None
-
-    def raise_for_status(self):
-        return None
-
-    async def json(self):
-        return {'releases': self.releases}
+    assert versions == [Version("1.0"), Version("2.0"), Version("3.0")]
 
 
-class FakeSession:
-    def __init__(self, releases):
-        self.releases = releases
+def test_preserves_existing_behavior_without_cutoff():
+    versions = asyncio.run(get_pypi_versions("demo", make_session()))
 
-    def get(self, url):
-        return FakeResponse(self.releases)
+    assert versions == [Version("1.0"), Version("2.0"), Version("3.0"), Version("4.0"), Version("6.0")]
 
 
-class GetPypiVersionsTests(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
-        self.releases = {
-            '1.0': [{'upload_time_iso_8601': '2026-07-01T00:00:00Z'}],
-            '2.0': [
-                {'upload_time_iso_8601': '2026-07-10T00:00:00Z'},
-                {'upload_time_iso_8601': '2026-07-20T00:00:00Z'},
-            ],
-            '3.0': [{'upload_time_iso_8601': '2026-07-14T00:00:00Z'}],
-            '4.0': [{'upload_time_iso_8601': '2026-07-15T00:00:00Z'}],
-            '5.0rc1': [{'upload_time_iso_8601': '2026-07-01T00:00:00Z'}],
-            'not-a-version': [{'upload_time_iso_8601': '2026-07-01T00:00:00Z'}],
-            '6.0': [],
-        }
-        self.session = FakeSession(self.releases)
-
-    async def test_filters_versions_by_artifact_upload_time(self):
-        cutoff = datetime(2026, 7, 14, tzinfo=UTC)
-
-        versions = await get_pypi_versions('demo', self.session, cutoff)
-
-        self.assertEqual(versions, [Version('1.0'), Version('2.0'), Version('3.0')])
-
-    async def test_preserves_existing_behavior_without_cutoff(self):
-        versions = await get_pypi_versions('demo', self.session)
-
-        self.assertEqual(
-            versions,
-            [Version('1.0'), Version('2.0'), Version('3.0'), Version('4.0'), Version('6.0')],
-        )
-
-
-if __name__ == '__main__':
-    unittest.main()
+def make_session() -> MagicMock:
+    releases = {
+        "1.0": [{"upload_time_iso_8601": "2026-07-01T00:00:00Z"}],
+        "2.0": [
+            {"upload_time_iso_8601": "2026-07-10T00:00:00Z"},
+            {"upload_time_iso_8601": "2026-07-20T00:00:00Z"},
+        ],
+        "3.0": [{"upload_time_iso_8601": "2026-07-14T00:00:00Z"}],
+        "4.0": [{"upload_time_iso_8601": "2026-07-15T00:00:00Z"}],
+        "5.0rc1": [{"upload_time_iso_8601": "2026-07-01T00:00:00Z"}],
+        "not-a-version": [{"upload_time_iso_8601": "2026-07-01T00:00:00Z"}],
+        "6.0": [],
+    }
+    response = MagicMock(spec=ClientResponse)
+    response.json.return_value = {"releases": releases}
+    session = MagicMock(spec=ClientSession)
+    session.get.return_value.__aenter__.return_value = response
+    return session

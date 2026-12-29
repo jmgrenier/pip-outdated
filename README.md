@@ -5,6 +5,10 @@
 
 ### Changelog
 
+- 1.0.1
+  - Migrated to Python 3.14 and updated dependencies.
+  - Fixed reporting for missing packages when the release cutoff excludes all versions.
+
 - 1.0.0
   - Added support for reading dependencies from pyproject.toml files
   - Set default DNS resolver for aiohttp.TCPConnector for faster DNS resolution
@@ -21,9 +25,18 @@ updatable package, simply use `pip list --outdated` command.
 
 ## Installation
 
-From [pypi](https://pypi.org/project/pip-outdated/)
+This fork requires Python 3.14.x. Install it from the checkout in the environment whose packages you want to check.
 
-    pip install pip-outdated
+    python -m pip install .
+
+For development, run these commands from the checkout with uv.
+
+    uv sync --locked
+    uv run pytest
+    uv run ruff check
+    uv run ruff format --check
+    uv run ty check
+    uv run complexipy .
 
 ## Usage
 

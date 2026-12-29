@@ -1,52 +1,45 @@
 import sys
-from asyncio import Task
+from typing import TYPE_CHECKING
 
 import colorama
 from termcolor import colored
 from terminaltables import AsciiTable as Table
 
-from .check_outdated import Result
+if TYPE_CHECKING:
+    from packaging.version import Version
+
+    from .check_outdated import Result
 
 
 def make_row(result: Result) -> list[str] | None:
     if not result.outdated:
         return None
 
-    def colored_current():
-        if result.install_not_found or result.install_not_wanted:
-            return colored(str(result.version), "red", attrs=["bold"])
-        return str(result.version)
+    current = str(result.version)
+    if result.version is None or result.version not in result.requirement.specifier:
+        current = colored(current, "red", attrs=["bold"])
 
-    def colored_wanted():
-        if result.pypi_not_found or not result.wanted:
+    def available(version: Version | None) -> str:
+        if version is None:
             return colored("None", "red", attrs=["bold"])
-        if not result.install_not_found and result.version < result.wanted:  # type: ignore
-            return colored(str(result.wanted), "green", attrs=["bold"])
-        return str(result.wanted)
+        if result.version is not None and result.version < version:
+            return colored(str(version), "green", attrs=["bold"])
+        return str(version)
 
-    def colored_latest():
-        if result.pypi_not_found:
-            return colored("None", "red", attrs=["bold"])
-        if not result.install_not_found and result.version < result.latest:  # type: ignore
-            return colored(str(result.latest), "green", attrs=["bold"])
-        return str(result.latest)
-
-    return [result.name, colored_current(), colored_wanted(), colored_latest()]
+    return [result.name, current, available(result.wanted), available(result.latest)]
 
 
-async def print_outdated(results: list[Task[Result]], quiet: bool):
-    colorama.init()
+def print_outdated(results: list[Result], quiet: bool) -> None:
+    colorama.just_fix_windows_console()
 
-    data = [["Name", "Installed", "Wanted", "Latest"]]
-    count = 0
-    for count, result in enumerate(results, 1):
-        row = make_row(await result)
-        if row:
-            data.append(row)
-
-    if not count:
+    if not results:
         print(colored("No requirements found.", "red"))
         return
+
+    data = [["Name", "Installed", "Wanted", "Latest"]]
+    for result in results:
+        if row := make_row(result):
+            data.append(row)
 
     if len(data) == 1:
         print(colored("Everything is up-to-date!", "cyan", attrs=["bold"]))
