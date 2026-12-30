@@ -29,7 +29,9 @@ def test_version_table_and_exit_code(tmp_path, capsys, monkeypatch, quiet):
     monkeypatch.setenv("NO_COLOR", "1")
     with (
         patch("pip_outdated.check_outdated.version", side_effect=["1.0", "3.0"]),
-        patch("pip_outdated.check_outdated.get_pypi_versions", return_value=[Version("2.0"), Version("3.0")]) as lookup,
+        patch(
+            "pip_outdated.check_outdated.get_pypi_releases", return_value=([Version("2.0"), Version("3.0")], None)
+        ) as lookup,
     ):
         if quiet:
             main()
@@ -60,3 +62,27 @@ def test_up_to_date_and_empty_reports(capsys):
     current = Result(Requirement("demo"), Version("1.0"), [Version("1.0")])
     print_outdated([current], quiet=False)
     assert "Everything is up-to-date!" in capsys.readouterr().out
+
+
+def test_links_preserve_table_layout_and_skip_missing_versions(capsys, monkeypatch):
+    url = "https://example.org/changelog"
+    results = [
+        Result(Requirement("demo<3"), Version("1"), [Version("2"), Version("3")], url),
+        Result(Requirement("another-package"), None, [Version("123.4")], url),
+        Result(Requirement("plain"), Version("1"), [Version("2")]),
+    ]
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    print_outdated(results, quiet=True)
+    plain = capsys.readouterr().out
+    assert "\x1b]8" not in plain
+
+    with patch.object(sys.stdout, "isatty", return_value=True):
+        print_outdated(results, quiet=True)
+    linked = capsys.readouterr().out
+    start = f"\x1b]8;;{url}\x1b\\"
+    end = "\x1b]8;;\x1b\\"
+    assert linked.count(start) == 5
+    assert f"{start}123.4{end}" in linked
+    assert linked.replace(start, "").replace(end, "") == plain

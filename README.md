@@ -40,6 +40,13 @@ For development, run these commands from the checkout with uv.
 
 ## Usage
 
+In the VS Code terminal on Windows, hold **Ctrl** and click a version number to
+open the project's changelog. All versions in a row share the same destination.
+The CLI uses the changelog or release notes listed on PyPI, falling back to
+GitHub Releases when it recognizes a repository. Packages without a matching
+link and output redirected to a file keep plain version numbers.
+
+
     usage: pip-outdated [-h] [-v] [-q] [--exclude-newer <date-or-duration>]
                         [<pattern> ...]
 

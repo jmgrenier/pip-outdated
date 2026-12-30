@@ -1,3 +1,5 @@
+import re
+import string
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -20,6 +22,7 @@ class Result:
     requirement: Requirement
     version: Version | None
     all_versions: list[Version]
+    changelog_url: str | None = None
 
     wanted: Version | None = field(init=False)
     latest: Version | None = field(init=False)
@@ -67,14 +70,38 @@ def _uploaded_by_cutoff(files: list[Artifact], exclude_newer: datetime) -> bool:
     return False
 
 
-async def get_pypi_versions(
+def changelog_url(project_urls: dict[str, str] | None) -> str | None:
+    """Prefer published release history over a repository's general releases page."""
+    if not project_urls:
+        return None
+
+    # Normalize PyPA project labels and keep terminal controls out of OSC 8 links.
+    remove = str.maketrans("", "", string.punctuation + string.whitespace)
+    urls = {
+        label.translate(remove).lower(): url
+        for label, url in project_urls.items()
+        if url and url.isascii() and url.isprintable() and re.fullmatch(r"https://[a-zA-Z0-9.-]+(?:[/?#]\S*)?", url)
+    }
+    for label in ("changelog", "changes", "whatsnew", "history", "releasenotes", "releases"):
+        if label in urls:
+            return urls[label]
+
+    for label in ("source", "repository", "sourcecode", "github", "homepage"):
+        match = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/?", urls.get(label, ""))
+        if match:
+            return f"https://github.com/{match[1].removesuffix('.git')}/releases"
+    return None
+
+
+async def get_pypi_releases(
     name: str, session: aiohttp.ClientSession, exclude_newer: datetime | None = None
-) -> list[Version]:
+) -> tuple[list[Version], str | None]:
     async with session.get(f"https://pypi.org/pypi/{name}/json") as res:
         res.raise_for_status()
 
+        metadata = await res.json()
         versions = []
-        for release, files in (await res.json())["releases"].items():
+        for release, files in metadata["releases"].items():
             if exclude_newer is not None and not _uploaded_by_cutoff(files, exclude_newer):
                 continue
             try:
@@ -86,7 +113,7 @@ async def get_pypi_versions(
             versions.append(package_version)
 
         versions.sort()
-        return versions
+        return versions, changelog_url(metadata.get("info", {}).get("project_urls"))
 
 
 async def check_outdated(
@@ -96,5 +123,5 @@ async def check_outdated(
         print(f"Checking: {dependency.name} {dependency.specifier}")
     name = canonicalize_name(dependency.name)
     current_version = get_local_version(name)
-    pypi_versions = await get_pypi_versions(name, session, exclude_newer)
-    return Result(dependency, current_version, pypi_versions)
+    pypi_versions, url = await get_pypi_releases(name, session, exclude_newer)
+    return Result(dependency, current_version, pypi_versions, url)

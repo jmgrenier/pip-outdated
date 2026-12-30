@@ -1,3 +1,4 @@
+import os
 import sys
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,23 @@ def make_row(result: Result) -> list[str] | None:
     return [result.name, current, available(result.wanted), available(result.latest)]
 
 
+def _link_versions(table: str, results: list[Result]) -> str:
+    # Add OSC 8 after terminaltables measures and pads cells, so URLs take no space.
+    lines = table.splitlines()
+    # The first three lines are the top border, column headings and separator.
+    for index, result in enumerate(results, start=3):
+        if not (url := result.changelog_url):
+            continue
+        cells = lines[index].split("|")
+        for column, version in enumerate((result.version, result.wanted, result.latest), start=2):
+            if version is None:
+                continue
+            label = cells[column].strip()
+            cells[column] = cells[column].replace(label, f"\x1b]8;;{url}\x1b\\{label}\x1b]8;;\x1b\\")
+        lines[index] = "|".join(cells)
+    return "\n".join(lines)
+
+
 def print_outdated(results: list[Result], quiet: bool) -> None:
     colorama.just_fix_windows_console()
 
@@ -37,9 +55,11 @@ def print_outdated(results: list[Result], quiet: bool) -> None:
         return
 
     data = [["Name", "Installed", "Wanted", "Latest"]]
+    displayed = []
     for result in results:
         if row := make_row(result):
             data.append(row)
+            displayed.append(result)
 
     if len(data) == 1:
         print(colored("Everything is up-to-date!", "cyan", attrs=["bold"]))
@@ -47,7 +67,9 @@ def print_outdated(results: list[Result], quiet: bool) -> None:
 
     print(colored("Red = unavailable/outdated/out of version specifier", "red", attrs=["bold"]))
     print(colored("Green = updatable", "green", attrs=["bold"]))
-    table = Table(data)
-    print(table.table)
+    table = Table(data).table
+    if sys.stdout.isatty() and os.getenv("TERM") != "dumb":
+        table = _link_versions(table, displayed)
+    print(table)
     if not quiet:
         sys.exit(1)
